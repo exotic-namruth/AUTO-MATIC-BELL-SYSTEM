@@ -15,7 +15,7 @@
 #define DATA_PIN  23    // Data (MOSI)
 #define CS_PIN    5     // Chip Select
 
-// Relay control pin (inverted logic: LOW = ON, HIGH = OFF)
+// Relay control pin (HIGH = ON, LOW = OFF)
 #define RELAY_PIN 4
 
 // Watchdog Timer Timeout in seconds
@@ -45,6 +45,7 @@ MD_Parola display = MD_Parola(HARDWARE_TYPE, DATA_PIN, CLK_PIN, CS_PIN, MAX_DEVI
 RTC_DS3231 rtc;
 
 bool blinkColon = true;
+volatile bool rtcTimeValid = true;  // false after the RTC loses power, until SET is used
 unsigned long prevMillis = 0;
 const unsigned long blinkInterval = 1000;  // Blink colon every 1 second
 
@@ -97,6 +98,7 @@ void setRTC() {
 
   // Set the RTC
   rtc.adjust(DateTime(values[0], values[1], values[2], values[3], values[4], values[5]));
+  rtcTimeValid = true;
   Serial.println("RTC updated successfully!");
 }
 
@@ -105,7 +107,7 @@ void setRTC() {
 // Activates the relay for the specified duration (in ms) and prints status.
 void triggerRelay(int duration) {
   if (!relayActive) {
-    digitalWrite(RELAY_PIN, HIGH);  // Activate relay (inverted logic)
+    digitalWrite(RELAY_PIN, HIGH);  // Activate relay
     relayStartTime = millis();
     relayDuration = duration;
     relayActive = true;
@@ -123,7 +125,7 @@ void relayControlTask(void *parameter) {
   for (;;) {
     DateTime now = rtc.now();
     // Check scheduled periods (prevent duplicate trigger within the same minute)
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; rtcTimeValid && i < 10; i++) {
       if (now.hour() == periodStartTimes[i][0] &&
           now.minute() == periodStartTimes[i][1] &&
           i != lastPeriod) {
@@ -168,7 +170,9 @@ void displayTask(void *parameter) {
     // Format time string with blinking colon.
     // MD_Parola keeps this pointer and reads it on later passes, so it must outlive the loop body.
     static char timeBuffer[6];
-    if (blinkColon)
+    if (!rtcTimeValid)
+      snprintf(timeBuffer, sizeof(timeBuffer), "--:--");
+    else if (blinkColon)
       snprintf(timeBuffer, sizeof(timeBuffer), "%2d:%02d", displayHour, now.minute());
     else
       snprintf(timeBuffer, sizeof(timeBuffer), "%2d %02d", displayHour, now.minute());
@@ -209,6 +213,11 @@ void setup() {
   if (!rtc.begin()) {
     Serial.println("RTC NOT FOUND!");
     while (1);
+  }
+
+  if (rtc.lostPower()) {
+    rtcTimeValid = false;
+    Serial.println("RTC lost power: bells are off until the time is set.");
   }
 
   Serial.println("Enter 'SET' to update RTC manually.");

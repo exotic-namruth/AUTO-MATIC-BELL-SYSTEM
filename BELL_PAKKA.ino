@@ -165,8 +165,9 @@ void displayTask(void *parameter) {
       blinkColon = !blinkColon;
     }
 
-    // Format time string with blinking colon
-    char timeBuffer[6];
+    // Format time string with blinking colon.
+    // MD_Parola keeps this pointer and reads it on later passes, so it must outlive the loop body.
+    static char timeBuffer[6];
     if (blinkColon)
       snprintf(timeBuffer, sizeof(timeBuffer), "%2d:%02d", displayHour, now.minute());
     else
